@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MoreHorizontal, CheckCircle, XCircle, Truck, User as UserIcon, Archive, Trash2, Replace, FileText, History, ArchiveRestore, Search } from "lucide-react";
+import { MoreHorizontal, CheckCircle, XCircle, Truck, User as UserIcon, Archive, Trash2, Replace, FileText, History, ArchiveRestore, Search, ChevronsRight, Milestone } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { useLanguage } from "@/hooks/use-language";
 import { Job, JobStatus, User, Vehicle } from "@/lib/types";
@@ -46,6 +46,7 @@ import { format, sub } from "date-fns";
 import { JobCompletionSlip } from "./job-completion-slip";
 import { JobHistoryDialog } from "./job-history-dialog";
 import { Input } from "../ui/input";
+import { JobCompletionDialog } from "./job-completion-dialog";
 
 interface JobListProps {
   showOnlyUnclaimed?: boolean;
@@ -61,10 +62,14 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
   const [isAssignmentModalOpen, setIsAssignmentModalOpen] = useState(false);
   const [isSlipModalOpen, setisSlipModalOpen] = useState(false);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
+  const [isCompletionModalOpen, setIsCompletionModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  const { data: allUsers, isLoading: isLoadingUsers } = useCollection<User>(useMemoFirebase(() => collection(firestore, 'users'), [firestore]));
-  const { data: allVehicles, isLoading: isLoadingVehicles } = useCollection<Vehicle>(useMemoFirebase(() => collection(firestore, 'vehicles'), [firestore]));
+  const forceRefresh = () => setRefreshKey(k => k + 1);
+
+  const { data: allUsers, isLoading: isLoadingUsers } = useCollection<User>(useMemoFirebase(() => collection(firestore, 'users'), [firestore, refreshKey]));
+  const { data: allVehicles, isLoading: isLoadingVehicles } = useCollection<Vehicle>(useMemoFirebase(() => collection(firestore, 'vehicles'), [firestore, refreshKey]));
 
   const isArchivedView = useMemo(() => jobStatus?.length === 1 && jobStatus[0] === 'Archived', [jobStatus]);
 
@@ -102,6 +107,7 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
             title: "Auto-Cleanup Complete",
             description: `${deletedCount} archived jobs older than 2 months have been deleted.`,
           });
+          forceRefresh();
         }
 
         localStorage.setItem('lastJobCleanupDate', today);
@@ -145,7 +151,7 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
     }
     // Admin sees all jobs based on the status filter
     return query(q, where('status', 'in', visibleStatuses));
-  }, [firestore, user, showOnlyUnclaimed, jobStatus]);
+  }, [firestore, user, showOnlyUnclaimed, jobStatus, refreshKey]);
 
   const { data: jobs, isLoading: isLoadingJobs } = useCollection<Job>(jobsQuery);
 
@@ -185,7 +191,23 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
     updateDocumentNonBlocking(jobRef, updateData);
     createLog(job.id, "Status Update", `Job status changed to ${status}`);
     toast({ title: t('notifications.statusUpdated'), description: `Job #${job.id} is now ${status}` });
+    forceRefresh();
   };
+  
+   const handleJobCompletion = (jobId: string, rounds: number, kilometers: number) => {
+    const jobRef = doc(firestore, 'jobs', jobId);
+    const updateData = {
+      status: 'Completed',
+      roundsCompleted: rounds,
+      kilometersDriven: kilometers,
+      completionDate: serverTimestamp(),
+    };
+    updateDocumentNonBlocking(jobRef, updateData);
+    createLog(jobId, "Job Completed", `Job marked as completed with ${rounds} rounds and ${kilometers} km driven.`);
+    toast({ title: t('notifications.statusUpdated'), description: `Job #${jobId} is now Completed` });
+    forceRefresh();
+  };
+
 
   const handleClaimJob = (job: Job) => {
     if (!user) return;
@@ -193,6 +215,7 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
     updateDocumentNonBlocking(jobRef, { supervisorId: user.id, status: 'Pending' });
     createLog(job.id, "Job Claimed", `Job claimed by supervisor ${user.name}`);
     toast({ title: t('notifications.jobClaimed'), description: `You have claimed Job #${job.id}` });
+    forceRefresh();
   };
   
   const handleOpenAssignment = (job: Job) => {
@@ -209,6 +232,11 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
     setSelectedJob(job);
     setIsHistoryModalOpen(true);
   }
+  
+  const handleOpenCompletionModal = (job: Job) => {
+    setSelectedJob(job);
+    setIsCompletionModalOpen(true);
+  };
 
   const handleAssign = (jobId: string, driverId: string, vehicleId: string) => {
     const jobRef = doc(firestore, 'jobs', jobId);
@@ -231,6 +259,7 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
       title: t('notifications.jobAssigned'), 
       description: `Driver and vehicle assigned to Job #${jobId}` 
     });
+    forceRefresh();
   };
   
   const handleReject = (job: Job) => {
@@ -238,6 +267,7 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
     updateDocumentNonBlocking(jobRef, { status: 'Rejected' });
     createLog(job.id, "Job Rejected", `Job was rejected.`);
     toast({ title: t('notifications.jobRejected'), variant: 'destructive', description: `Job #${job.id}` });
+    forceRefresh();
   }
 
   const handleArchive = (job: Job) => {
@@ -245,6 +275,7 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
     updateDocumentNonBlocking(jobRef, { status: 'Archived', previousStatus: job.status });
     createLog(job.id, "Job Archived", `Job was archived.`);
     toast({ title: 'Job Archived' });
+    forceRefresh();
   };
   
   const handleUnarchive = (job: Job) => {
@@ -254,9 +285,10 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
     updateDocumentNonBlocking(jobRef, { status: restoredStatus, previousStatus: null });
     createLog(job.id, "Job Unarchived", `Job was unarchived.`);
     toast({ title: 'Job Unarchived' });
+    forceRefresh();
   };
   
-  const handleDeleteAllArchived = async () => {
+  const handleDeleteAllArchived = () => {
     if (!firestore || !jobs) return;
     const archivedJobs = jobs.filter(j => j.status === 'Archived');
     if (archivedJobs.length === 0) {
@@ -268,20 +300,21 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
       const jobRef = doc(firestore, 'jobs', job.id);
       batch.delete(jobRef);
     });
-    try {
-      await batch.commit();
+
+    batch.commit().then(() => {
       toast({
         title: "All Archived Jobs Deleted",
         description: `${archivedJobs.length} jobs have been permanently deleted.`
       });
-    } catch (error) {
+      forceRefresh();
+    }).catch(error => {
       console.error("Error deleting all archived jobs:", error);
       toast({
         variant: "destructive",
         title: "Error",
         description: "Could not delete archived jobs."
       });
-    }
+    });
   };
 
 
@@ -292,6 +325,7 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
       title: 'Job Deleted Permanently',
       variant: 'destructive'
     });
+    forceRefresh();
   };
 
   const getStatusBadgeVariant = (status: JobStatus) => {
@@ -395,6 +429,16 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
                   <span className="text-xs text-muted-foreground mt-1">
                     {job.supervisorId ? `Sup: ${userMap.get(job.supervisorId)?.name || 'Unknown'}` : 'Unsupervised'}
                   </span>
+                   {(user?.role === 'Admin' || user?.role === 'Supervisor') && (
+                     <div className="flex items-center gap-4 mt-1 text-xs text-muted-foreground">
+                        {job.roundsCompleted !== undefined && (
+                          <span className="flex items-center gap-1"><ChevronsRight className="h-3 w-3" /> Rounds: {job.roundsCompleted}</span>
+                        )}
+                        {job.kilometersDriven !== undefined && (
+                          <span>KMs: {job.kilometersDriven}</span>
+                        )}
+                     </div>
+                   )}
                 </div>
               </TableCell>
               <TableCell>
@@ -424,7 +468,9 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
                 </div>
               </TableCell>
               <TableCell>
-                <Badge variant={getStatusBadgeVariant(job.status)}>{job.status}</Badge>
+                 <div className="flex flex-col gap-2 items-start">
+                    <Badge variant={getStatusBadgeVariant(job.status)}>{job.status}</Badge>
+                 </div>
               </TableCell>
               <TableCell>
                  <AlertDialog>
@@ -439,13 +485,13 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
                         <DropdownMenuLabel>{t('jobs.actions')}</DropdownMenuLabel>
                         <DropdownMenuSeparator />
                         {user?.role === 'Admin' && (
-                            <DropdownMenuItem onSelect={() => handleOpenHistory(job)}>
+                            <DropdownMenuItem onClick={() => handleOpenHistory(job)}>
                                <History className="mr-2 h-4 w-4" />
                                 View History
                             </DropdownMenuItem>
                         )}
                         {job.status === 'Completed' && (
-                          <DropdownMenuItem onSelect={() => handleOpenSlip(job)}>
+                          <DropdownMenuItem onClick={() => handleOpenSlip(job)}>
                             <FileText className="mr-2 h-4 w-4" />
                             View Slip
                           </DropdownMenuItem>
@@ -475,6 +521,13 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
                                 Change Assignment
                                 </DropdownMenuItem>
                             )}
+                            
+                            {job.status === 'In Transit' && (
+                                <DropdownMenuItem onClick={() => handleOpenCompletionModal(job)}>
+                                    <CheckCircle className="mr-2 h-4 w-4" />
+                                    {t('jobs.markComplete')}
+                                </DropdownMenuItem>
+                            )}
 
                             {(job.status === 'Completed' || job.status === 'Rejected') && (
                             <>
@@ -502,22 +555,21 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
                             )}
                         </>
                         )}
-                        {user?.role === 'Driver' && (job.status === 'Approved' || job.status === 'In Transit') && (
-                        <DropdownMenuSub>
-                            <DropdownMenuSubTrigger>{t('jobs.updateStatus')}</DropdownMenuSubTrigger>
-                            <DropdownMenuSubContent>
-                                {job.status === 'Approved' && (
+                        {user?.role === 'Driver' && (
+                        <>
+                            {job.status === 'Approved' && (
                                 <DropdownMenuItem onClick={() => handleStatusChange(job, 'In Transit')}>
+                                    <Truck className="mr-2 h-4 w-4" />
                                     {t('jobs.startTransit')}
                                 </DropdownMenuItem>
-                                )}
-                                {job.status === 'In Transit' && (
-                                <DropdownMenuItem onClick={() => handleStatusChange(job, 'Completed')}>
-                                    {t('jobs.markComplete')}
+                            )}
+                            {job.status === 'In Transit' && (
+                                <DropdownMenuItem onClick={() => handleOpenCompletionModal(job)}>
+                                    <Milestone className="mr-2 h-4 w-4" />
+                                    Enter Details & Complete
                                 </DropdownMenuItem>
-                                )}
-                            </DropdownMenuSubContent>
-                        </DropdownMenuSub>
+                            )}
+                        </>
                         )}
                     </DropdownMenuContent>
                     </DropdownMenu>
@@ -566,6 +618,14 @@ export function JobList({ showOnlyUnclaimed = false, jobStatus }: JobListProps) 
             isOpen={isHistoryModalOpen}
             onOpenChange={setIsHistoryModalOpen}
             userMap={userMap}
+        />
+      )}
+      {selectedJob && isCompletionModalOpen && (
+        <JobCompletionDialog
+            job={selectedJob}
+            isOpen={isCompletionModalOpen}
+            onOpenChange={setIsCompletionModalOpen}
+            onConfirm={handleJobCompletion}
         />
       )}
     </>

@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useForm } from "react-hook-form";
@@ -20,6 +21,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/auth-context";
 import { useFirestore, addDocumentNonBlocking } from "@/firebase";
 import { collection, serverTimestamp } from "firebase/firestore";
+import React from "react";
 
 const formSchema = z.object({
   title: z.string().min(2, { message: "Title must be at least 2 characters." }),
@@ -35,7 +37,7 @@ export function JobCreationForm() {
   const { toast } = useToast();
   const { user } = useAuth();
   const firestore = useFirestore();
-  
+
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -48,7 +50,7 @@ export function JobCreationForm() {
     },
   });
 
-  async function onSubmit(values: z.infer<typeof formSchema>) {
+  function onSubmit(values: z.infer<typeof formSchema>) {
     if (!user) {
       toast({ title: "Error", description: "You must be logged in to create a job.", variant: "destructive"});
       return;
@@ -59,24 +61,26 @@ export function JobCreationForm() {
     // Determine the status based on the user's role
     const status = user.role === 'Admin' ? 'Unclaimed' : 'Pending';
 
-    const newJobRef = await addDocumentNonBlocking(jobsCollection, {
+    addDocumentNonBlocking(jobsCollection, {
       ...values,
       creatorId: user.id,
       creatorRole: user.role,
       supervisorId: user.role === 'Supervisor' ? user.id : null,
       status: status,
       requestDate: serverTimestamp(),
-    })
-
-    if (newJobRef) {
-        addDocumentNonBlocking(collection(firestore, "activity_logs"), {
-            jobId: newJobRef.id,
-            userId: user.id,
-            activityType: "Job Creation",
-            description: `Job "${values.title}" created by ${user.name}`,
-            timestamp: serverTimestamp(),
-        });
-    }
+      roundsCompleted: 0,
+      kilometersDriven: 0,
+    }).then(newJobRef => {
+        if (newJobRef) {
+            addDocumentNonBlocking(collection(firestore, "activity_logs"), {
+                jobId: newJobRef.id,
+                userId: user.id,
+                activityType: "Job Creation",
+                description: `Job "${values.title}" created by ${user.name}`,
+                timestamp: serverTimestamp(),
+            });
+        }
+    });
 
     toast({
         title: t('notifications.jobCreated'),
@@ -93,91 +97,91 @@ export function JobCreationForm() {
       </CardHeader>
       <CardContent>
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <FormField
-              control={form.control}
-              name="title"
-              render={({ field }) => (
+            control={form.control}
+            name="title"
+            render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('jobs.title')}</FormLabel>
-                  <FormControl>
+                <FormLabel>{t('jobs.title')}</FormLabel>
+                <FormControl>
                     <Input placeholder="e.g., Urgent Electronics Delivery" {...field} />
-                  </FormControl>
-                  <FormMessage />
+                </FormControl>
+                <FormMessage />
                 </FormItem>
-              )}
+            )}
             />
             <FormField
-              control={form.control}
-              name="description"
-              render={({ field }) => (
+            control={form.control}
+            name="description"
+            render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('jobs.description')}</FormLabel>
-                  <FormControl>
+                <FormLabel>{t('jobs.description')}</FormLabel>
+                <FormControl>
                     <Textarea placeholder="Describe the job requirements..." {...field} />
-                  </FormControl>
-                  <FormMessage />
+                </FormControl>
+                <FormMessage />
                 </FormItem>
-              )}
+            )}
             />
             <FormField
-              control={form.control}
-              name="origin"
-              render={({ field }) => (
+            control={form.control}
+            name="origin"
+            render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('jobs.origin')}</FormLabel>
-                  <FormControl>
+                <FormLabel>{t('jobs.origin')}</FormLabel>
+                <FormControl>
                     <Input placeholder="e.g., Warehouse A, NYC" {...field} />
-                  </FormControl>
-                  <FormMessage />
+                </FormControl>
+                <FormMessage />
                 </FormItem>
-              )}
+            )}
             />
             <FormField
-              control={form.control}
-              name="destination"
-              render={({ field }) => (
+            control={form.control}
+            name="destination"
+            render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('jobs.destination')}</FormLabel>
-                  <FormControl>
+                <FormLabel>{t('jobs.destination')}</FormLabel>
+                <FormControl>
                     <Input placeholder="e.g., Client Office, Manhattan" {...field} />
-                  </FormControl>
-                  <FormMessage />
+                </FormControl>
+                <FormMessage />
                 </FormItem>
-              )}
+            )}
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField
+            <FormField
                 control={form.control}
                 name="date"
                 render={({ field }) => (
-                  <FormItem>
+                <FormItem>
                     <FormLabel>{t('jobs.date')}</FormLabel>
                     <FormControl>
-                      <Input type="date" {...field} />
+                    <Input type="date" {...field} />
                     </FormControl>
                     <FormMessage />
-                  </FormItem>
+                </FormItem>
                 )}
-              />
-              <FormField
+            />
+            <FormField
                 control={form.control}
                 name="time"
                 render={({ field }) => (
-                  <FormItem>
+                <FormItem>
                     <FormLabel>{t('jobs.time')}</FormLabel>
                     <FormControl>
-                      <Input type="time" {...field} />
+                    <Input type="time" {...field} />
                     </FormControl>
                     <FormMessage />
-                  </FormItem>
+                </FormItem>
                 )}
-              />
+            />
             </div>
             <Button type="submit" className="w-full bg-accent hover:bg-accent/90">
-              {t('jobs.createJobButton')}
+            {t('jobs.createJobButton')}
             </Button>
-          </form>
+        </form>
         </Form>
       </CardContent>
     </Card>
